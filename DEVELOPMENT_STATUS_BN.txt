@@ -1,0 +1,4 @@
+Digital Fortress BD V1.0 Foundation
+Status: Source project scaffold created.
+APK status: Not built or device-tested in this environment because Android SDK / Gradle build environment is unavailable.
+Next: Open in Android Studio, sync Gradle, run on emulator/device, fix any environment-specific build issues, then build debug APK.
