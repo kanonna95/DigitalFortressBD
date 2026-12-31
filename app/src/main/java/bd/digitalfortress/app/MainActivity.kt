@@ -1,13 +1,20 @@
+
 package bd.digitalfortress.app
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -18,27 +25,35 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.net.URI
 
-private val Background = Color(0xFF080D18)
-private val SurfaceDark = Color(0xFF111B2B)
-private val Accent = Color(0xFF32D6A0)
-private val TextPrimary = Color(0xFFF3F7FC)
-private val TextMuted = Color(0xFF9AA9BD)
-private val Warning = Color(0xFFFFB454)
-private val Danger = Color(0xFFFF6B6B)
+private val Bg = Color(0xFF07111F)
+private val Panel = Color(0xFF101E30)
+private val Panel2 = Color(0xFF17283D)
+private val Green = Color(0xFF31E0A1)
+private val White = Color(0xFFF2F7FC)
+private val Muted = Color(0xFF9AADC2)
+private val Orange = Color(0xFFFFB85C)
+private val Red = Color(0xFFFF6B75)
+private val Blue = Color(0xFF73A9FF)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
         setContent {
             MaterialTheme(
                 colorScheme = darkColorScheme(
-                    primary = Accent,
-                    background = Background,
-                    surface = SurfaceDark
+                    primary = Green,
+                    background = Bg,
+                    surface = Panel,
+                    onBackground = White,
+                    onSurface = White
                 )
             ) {
                 FortressApp()
@@ -47,40 +62,41 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private enum class AppTab(val label: String, val icon: ImageVector) {
+    HOME("Home", Icons.Default.Home),
+    AUDIT("Audit", Icons.Default.Security),
+    LINKS("Links", Icons.Default.Link),
+    VAULT("Vault", Icons.Default.Lock),
+    MORE("More", Icons.Default.Settings)
+}
+
 @Composable
 fun FortressApp() {
-    var selectedTab by remember { mutableStateOf("Home") }
+    var selectedTab by remember { mutableStateOf(AppTab.HOME) }
 
     Scaffold(
-        containerColor = Background,
+        containerColor = Bg,
         bottomBar = {
             NavigationBar(
-                containerColor = SurfaceDark
+                containerColor = Panel,
+                contentColor = White
             ) {
-                val tabs = listOf(
-                    "Home" to Icons.Default.Home,
-                    "Audit" to Icons.Default.Security,
-                    "Vault" to Icons.Default.Lock,
-                    "Privacy" to Icons.Default.Shield
-                )
-
-                tabs.forEach { (name, icon) ->
+                AppTab.values().forEach { tab ->
                     NavigationBarItem(
-                        selected = selectedTab == name,
-                        onClick = { selectedTab = name },
+                        selected = selectedTab == tab,
+                        onClick = { selectedTab = tab },
                         icon = {
-                            Icon(
-                                icon,
-                                contentDescription = name
-                            )
+                            Icon(tab.icon, contentDescription = tab.label)
                         },
-                        label = { Text(name) },
+                        label = {
+                            Text(tab.label, fontSize = 10.sp)
+                        },
                         colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = Accent,
-                            selectedTextColor = Accent,
-                            indicatorColor = Color(0xFF203B3A),
-                            unselectedIconColor = TextMuted,
-                            unselectedTextColor = TextMuted
+                            selectedIconColor = Green,
+                            selectedTextColor = Green,
+                            indicatorColor = Color(0xFF1C3D3A),
+                            unselectedIconColor = Muted,
+                            unselectedTextColor = Muted
                         )
                     )
                 }
@@ -88,481 +104,500 @@ fun FortressApp() {
         }
     ) { padding ->
         when (selectedTab) {
-            "Home" -> HomeScreen(Modifier.padding(padding))
-            "Audit" -> AuditScreen(Modifier.padding(padding))
-            "Vault" -> VaultScreen(Modifier.padding(padding))
-            "Privacy" -> PrivacyScreen(Modifier.padding(padding))
+            AppTab.HOME -> HomeScreen(
+                Modifier.padding(padding),
+                onNavigate = { selectedTab = it }
+            )
+            AppTab.AUDIT -> AuditScreen(Modifier.padding(padding))
+            AppTab.LINKS -> LinkSafetyScreen(Modifier.padding(padding))
+            AppTab.VAULT -> VaultScreen(Modifier.padding(padding))
+            AppTab.MORE -> MoreScreen(Modifier.padding(padding))
         }
     }
 }
 
 @Composable
-fun HomeScreen(modifier: Modifier = Modifier) {
-    val context = LocalContext.current
-
-    val audit = remember(context) {
-        DeviceSecurityAudit.run(context)
+private fun PageTitle(
+    title: String,
+    subtitle: String,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier) {
+        Text(
+            title,
+            color = White,
+            fontSize = 25.sp,
+            fontWeight = FontWeight.Bold
+        )
+        Spacer(Modifier.height(5.dp))
+        Text(
+            subtitle,
+            color = Muted,
+            fontSize = 13.sp
+        )
     }
+}
+
+@Composable
+private fun HomeScreen(
+    modifier: Modifier = Modifier,
+    onNavigate: (AppTab) -> Unit
+) {
+    val context = LocalContext.current
+    var audit by remember(context) {
+        mutableStateOf(DeviceSecurityAudit.run(context))
+    }
+
+    val passed =
+        (if (audit.screenLockEnabled) 1 else 0) +
+        (if (!audit.developerOptionsEnabled) 1 else 0)
 
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
-            .background(Background)
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+            .background(Bg)
+            .padding(horizontal = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(15.dp),
+        contentPadding = PaddingValues(top = 22.dp, bottom = 24.dp)
     ) {
         item {
-            Text(
-                "DIGITAL FORTRESS BD",
-                color = Accent,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold
-            )
-
-            Spacer(Modifier.height(8.dp))
-
-            Text(
-                "Your Digital Safety,\nOur Priority.",
-                color = TextPrimary,
-                fontSize = 27.sp,
-                fontWeight = FontWeight.Bold
-            )
-
-            Text(
-                "Your personal Android security center.",
-                color = TextMuted,
-                fontSize = 13.sp
-            )
-        }
-
-        item {
-            SecurityScoreCard(
-                screenLockEnabled = audit.screenLockEnabled,
-                developerOptionsEnabled = audit.developerOptionsEnabled
-            )
-        }
-
-        item {
-            Text(
-                "Security Overview",
-                color = TextPrimary,
-                fontSize = 19.sp,
-                fontWeight = FontWeight.Bold
-            )
-        }
-
-        item {
-            FeatureCard(
-                Icons.Default.Security,
-                "Device Security Audit",
-                "Check Android security settings and installed app permissions",
-                Accent
-            )
-        }
-
-        item {
-            FeatureCard(
-                Icons.Default.Apps,
-                "App Permission Scanner",
-                "Review sensitive permissions requested by visible apps",
-                Color(0xFF6C9BFF)
-            )
-        }
-
-        item {
-            FeatureCard(
-                Icons.Default.Lock,
-                "Secure Vault",
-                "Save a private note using Android Keystore encryption",
-                Color(0xFF6C9BFF)
-            )
-        }
-
-        item {
-            FeatureCard(
-                Icons.Default.Shield,
-                "Privacy Protection",
-                "Learn how to protect your personal data",
-                Color(0xFFB18AFF)
-            )
-        }
-
-        item {
-            FeatureCard(
-                Icons.Default.Link,
-                "Phishing Safety",
-                "Learn how to identify suspicious links",
-                Warning
-            )
-        }
-
-        item {
-            Text(
-                "Security checks are limited to information Android makes available to this app. This is not a guarantee against malware.",
-                color = TextMuted,
-                fontSize = 11.sp,
-                modifier = Modifier.padding(vertical = 8.dp)
-            )
-
-            Text(
-                "Digital Fortress BD • Version 1.0",
-                color = TextMuted,
-                fontSize = 11.sp
-            )
-        }
-    }
-}
-
-@Composable
-fun SecurityScoreCard(
-    screenLockEnabled: Boolean,
-    developerOptionsEnabled: Boolean
-) {
-    val checksPassed =
-        (if (screenLockEnabled) 1 else 0) +
-        (if (!developerOptionsEnabled) 1 else 0)
-
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = SurfaceDark
-        )
-    ) {
-        Column(
-            modifier = Modifier.padding(22.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(
-                "DEVICE SECURITY STATUS",
-                color = TextMuted,
-                fontSize = 12.sp
-            )
-
-            Spacer(Modifier.height(18.dp))
-
-            Box(
-                modifier = Modifier
-                    .size(125.dp)
-                    .background(
-                        Color(0xFF173A35),
-                        CircleShape
-                    ),
-                contentAlignment = Alignment.Center
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        "$checksPassed/2",
-                        color = Accent,
-                        fontSize = 35.sp,
+                        "DIGITAL FORTRESS",
+                        color = Green,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 2.sp
+                    )
+                    Text(
+                        "Your security center",
+                        color = White,
+                        fontSize = 24.sp,
                         fontWeight = FontWeight.Bold
                     )
-
-                    Text(
-                        "CHECKS PASSED",
-                        color = TextMuted,
-                        fontSize = 9.sp
+                }
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .background(Color(0xFF153A36), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Default.Shield,
+                        contentDescription = "Security",
+                        tint = Green,
+                        modifier = Modifier.size(27.dp)
                     )
                 }
             }
+        }
 
-            Spacer(Modifier.height(15.dp))
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(24.dp),
+                colors = CardDefaults.cardColors(containerColor = Panel)
+            ) {
+                Column(Modifier.padding(20.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            Icons.Default.Security,
+                            contentDescription = null,
+                            tint = Green
+                        )
+                        Spacer(Modifier.width(9.dp))
+                        Text(
+                            "DEVICE SECURITY CHECK",
+                            color = Muted,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.sp
+                        )
+                    }
 
+                    Spacer(Modifier.height(17.dp))
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(105.dp)
+                                .background(Color(0xFF173B37), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(
+                                    "$passed/2",
+                                    color = Green,
+                                    fontSize = 31.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    "PASSED",
+                                    color = Muted,
+                                    fontSize = 9.sp
+                                )
+                            }
+                        }
+
+                        Spacer(Modifier.width(18.dp))
+
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                if (passed == 2) "Basic checks passed"
+                                else "Review recommended",
+                                color = White,
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                "This result covers two device settings only. It is not a malware scan.",
+                                color = Muted,
+                                fontSize = 11.sp
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            TextButton(
+                                onClick = { onNavigate(AppTab.AUDIT) },
+                                contentPadding = PaddingValues(0.dp)
+                            ) {
+                                Text("View full audit", color = Green)
+                                Icon(
+                                    Icons.Default.ArrowForward,
+                                    contentDescription = null,
+                                    tint = Green,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(color = Panel2)
+
+                    Spacer(Modifier.height(12.dp))
+
+                    StatusLine(
+                        "Screen lock",
+                        if (audit.screenLockEnabled) "Enabled" else "Not detected",
+                        audit.screenLockEnabled
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    StatusLine(
+                        "Developer options",
+                        if (audit.developerOptionsEnabled) "Enabled" else "Disabled",
+                        !audit.developerOptionsEnabled
+                    )
+                }
+            }
+        }
+
+        item {
+            SectionLabel("SECURITY TOOLS", "Open a tool")
+        }
+
+        item {
+            ToolCard(
+                Icons.Default.Apps,
+                "App Permission Review",
+                "Review sensitive permissions requested by visible apps",
+                Blue
+            ) {
+                onNavigate(AppTab.AUDIT)
+            }
+        }
+
+        item {
+            ToolCard(
+                Icons.Default.Link,
+                "Link Safety Check",
+                "Check basic URL warning signs on this device",
+                Orange
+            ) {
+                onNavigate(AppTab.LINKS)
+            }
+        }
+
+        item {
+            ToolCard(
+                Icons.Default.Lock,
+                "Encrypted Secure Vault",
+                "Store a private note using Android Keystore encryption",
+                Green
+            ) {
+                onNavigate(AppTab.VAULT)
+            }
+        }
+
+        item {
+            ToolCard(
+                Icons.Default.PrivacyTip,
+                "Privacy & Device Settings",
+                "Open Android security and app settings",
+                Color(0xFFB99AFF)
+            ) {
+                onNavigate(AppTab.MORE)
+            }
+        }
+
+        item {
             Text(
-                "Device audit summary",
-                color = TextPrimary,
-                fontWeight = FontWeight.SemiBold
-            )
-
-            Text(
-                "Screen lock: ${if (screenLockEnabled) "Enabled" else "Not detected"}",
-                color = if (screenLockEnabled) Accent else Warning,
-                fontSize = 12.sp
-            )
-
-            Text(
-                "Developer options: ${if (developerOptionsEnabled) "Enabled" else "Disabled"}",
-                color = if (developerOptionsEnabled) Warning else Accent,
-                fontSize = 12.sp
-            )
-
-            Spacer(Modifier.height(8.dp))
-
-            Text(
-                "These checks are not a malware scan or an overall security rating.",
-                color = TextMuted,
-                fontSize = 10.sp
+                "Digital Fortress BD • Early security build",
+                color = Muted,
+                fontSize = 10.sp,
+                modifier = Modifier.padding(top = 8.dp)
             )
         }
     }
 }
 
 @Composable
-fun FeatureCard(
+private fun SectionLabel(title: String, subtitle: String) {
+    Column {
+        Text(
+            title,
+            color = White,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 1.sp
+        )
+        Text(subtitle, color = Muted, fontSize = 11.sp)
+    }
+}
+
+@Composable
+private fun StatusLine(
+    title: String,
+    status: String,
+    good: Boolean
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            if (good) Icons.Default.CheckCircle else Icons.Default.Warning,
+            contentDescription = null,
+            tint = if (good) Green else Orange,
+            modifier = Modifier.size(17.dp)
+        )
+        Spacer(Modifier.width(9.dp))
+        Text(title, color = Muted, fontSize = 12.sp)
+        Spacer(Modifier.weight(1f))
+        Text(
+            status,
+            color = if (good) Green else Orange,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+    }
+}
+
+@Composable
+private fun ToolCard(
     icon: ImageVector,
     title: String,
     description: String,
-    tint: Color
+    tint: Color,
+    onClick: () -> Unit
 ) {
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onClick() },
         shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = SurfaceDark
-        )
+        colors = CardDefaults.cardColors(containerColor = Panel)
     ) {
         Row(
-            modifier = Modifier.padding(17.dp),
+            modifier = Modifier.padding(16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
                     .size(48.dp)
-                    .background(
-                        tint.copy(alpha = 0.13f),
-                        RoundedCornerShape(14.dp)
-                    ),
+                    .background(tint.copy(alpha = 0.13f), RoundedCornerShape(15.dp)),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    icon,
-                    contentDescription = null,
-                    tint = tint
-                )
+                Icon(icon, contentDescription = null, tint = tint)
             }
 
             Spacer(Modifier.width(14.dp))
 
-            Column {
-                Text(
-                    title,
-                    color = TextPrimary,
-                    fontWeight = FontWeight.Bold
-                )
-
+            Column(modifier = Modifier.weight(1f)) {
+                Text(title, color = White, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(4.dp))
-
-                Text(
-                    description,
-                    color = TextMuted,
-                    fontSize = 12.sp
-                )
+                Text(description, color = Muted, fontSize = 11.sp)
             }
+
+            Icon(
+                Icons.Default.ChevronRight,
+                contentDescription = "Open",
+                tint = Muted
+            )
         }
     }
 }
 
 @Composable
-fun AuditScreen(modifier: Modifier = Modifier) {
+private fun AuditScreen(modifier: Modifier = Modifier) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
-    var auditResult by remember(context) {
+    var audit by remember(context) {
         mutableStateOf(DeviceSecurityAudit.run(context))
     }
-
-    var scannedApps by remember {
-        mutableStateOf(emptyList<ScannedApp>())
-    }
-
-    var scanStarted by remember {
-        mutableStateOf(false)
-    }
-
-    var scanMessage by remember {
-        mutableStateOf("")
-    }
-
-    var scanning by remember {
-        mutableStateOf(false)
-    }
+    var apps by remember { mutableStateOf(emptyList<ScannedApp>()) }
+    var scanning by remember { mutableStateOf(false) }
+    var scanMessage by remember { mutableStateOf("") }
+    var hasScanned by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
-            .background(Background)
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .background(Bg)
+            .padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(bottom = 24.dp)
     ) {
         item {
-            Text(
+            PageTitle(
                 "Security Audit",
-                color = TextPrimary,
-                fontSize = 25.sp,
-                fontWeight = FontWeight.Bold
-            )
-
-            Spacer(Modifier.height(6.dp))
-
-            Text(
-                "Review your device settings and app permissions.",
-                color = TextMuted,
-                fontSize = 13.sp
+                "Review real device information and visible app permissions"
             )
         }
 
         item {
-            SectionHeading("Device Information")
+            SectionLabel("DEVICE INFORMATION", "Read directly from Android")
+        }
 
-            AuditItem(
-                "Android version",
-                "Android ${auditResult.androidVersion} • SDK ${auditResult.sdkVersion}",
-                true
-            )
-
-            AuditItem(
-                "Security patch",
-                auditResult.securityPatch,
-                auditResult.securityPatch != "Unavailable"
-            )
-
-            AuditItem(
+        item {
+            AuditRow("Android version", "Android ${audit.androidVersion} • SDK ${audit.sdkVersion}", true)
+            AuditRow("Security patch", audit.securityPatch, audit.securityPatch != "Unavailable")
+            AuditRow(
                 "Screen lock",
-                if (auditResult.screenLockEnabled)
-                    "A secure screen lock is enabled"
-                else
-                    "No secure screen lock detected",
-                auditResult.screenLockEnabled
+                if (audit.screenLockEnabled) "Secure lock detected" else "No secure lock detected",
+                audit.screenLockEnabled
             )
-
-            AuditItem(
+            AuditRow(
                 "Developer options",
-                if (auditResult.developerOptionsEnabled)
-                    "Developer options are enabled"
-                else
-                    "Developer options are disabled",
-                !auditResult.developerOptionsEnabled
+                if (audit.developerOptionsEnabled) "Enabled" else "Disabled",
+                !audit.developerOptionsEnabled
             )
 
             OutlinedButton(
-                onClick = {
-                    auditResult = DeviceSecurityAudit.run(context)
-                },
-                modifier = Modifier.fillMaxWidth()
+                onClick = { audit = DeviceSecurityAudit.run(context) },
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = Green)
             ) {
-                Icon(
-                    Icons.Default.Refresh,
-                    contentDescription = null
-                )
+                Icon(Icons.Default.Refresh, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
-                Text("Refresh Device Audit")
+                Text("Refresh device audit")
             }
         }
 
         item {
-            Spacer(Modifier.height(8.dp))
-
-            SectionHeading("Installed App Permission Review")
-
+            Spacer(Modifier.height(5.dp))
+            SectionLabel("APP PERMISSION REVIEW", "Review visible launcher apps")
             Text(
-                "This check reviews apps visible through Android's launcher app list and the sensitive permissions they request. A requested permission does not necessarily mean that access is currently granted.",
-                color = TextMuted,
-                fontSize = 12.sp
+                "This reads permission declarations. A requested permission does not prove that access is currently granted or that an app is malicious.",
+                color = Muted,
+                fontSize = 11.sp
             )
+        }
 
-            Spacer(Modifier.height(12.dp))
-
+        item {
             Button(
                 onClick = {
-                    scanning = true
-                    scanMessage = ""
-
-                    try {
-                        scannedApps = AppSecurityScanner.scan(context)
-                        scanStarted = true
-                        scanMessage = if (scannedApps.isEmpty()) {
-                            "No launcher apps were returned by Android."
-                        } else {
-                            "Review complete: ${scannedApps.size} visible apps."
+                    scope.launch {
+                        scanning = true
+                        scanMessage = "Reviewing visible apps..."
+                        try {
+                            apps = withContext(Dispatchers.IO) {
+                                AppSecurityScanner.scan(context)
+                            }
+                            hasScanned = true
+                            scanMessage = "Review finished: ${apps.size} visible apps."
+                        } catch (_: Exception) {
+                            scanMessage = "The app review could not be completed. Try again."
                         }
-                    } catch (e: Exception) {
-                        scanMessage = "Unable to complete the app review. Please try again."
+                        scanning = false
                     }
-
-                    scanning = false
                 },
-                modifier = Modifier.fillMaxWidth(),
                 enabled = !scanning,
+                modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = Accent
+                    containerColor = Green,
+                    contentColor = Bg
                 )
             ) {
-                Icon(
-                    Icons.Default.Search,
-                    contentDescription = null,
-                    tint = Background
-                )
-
-                Spacer(Modifier.width(8.dp))
-
-                Text(
-                    if (scanning) "Reviewing..." else "Scan Visible Apps",
-                    color = Background
-                )
-            }
-
-            if (scanMessage.isNotEmpty()) {
-                Spacer(Modifier.height(10.dp))
-
-                Text(
-                    scanMessage,
-                    color = if (scannedApps.isEmpty() && scanStarted) Warning else Accent,
-                    fontSize = 12.sp
-                )
+                if (scanning) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        color = Bg,
+                        strokeWidth = 2.dp
+                    )
+                    Spacer(Modifier.width(9.dp))
+                } else {
+                    Icon(Icons.Default.Search, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                }
+                Text(if (scanning) "Reviewing..." else "Review visible apps")
             }
         }
 
-        if (scanStarted) {
-            items(scannedApps.size) { index ->
-                val app = scannedApps[index]
+        if (scanMessage.isNotBlank()) {
+            item {
+                Text(scanMessage, color = Green, fontSize = 12.sp)
+            }
+        }
 
+        if (hasScanned) {
+            if (apps.isEmpty()) {
+                item {
+                    InfoCard("No visible launcher apps were returned by Android.")
+                }
+            }
+
+            items(apps, key = { it.packageName }) { app ->
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = SurfaceDark
-                    ),
-                    shape = RoundedCornerShape(14.dp)
+                    colors = CardDefaults.cardColors(containerColor = Panel),
+                    shape = RoundedCornerShape(15.dp)
                 ) {
-                    Column(
-                        modifier = Modifier.padding(15.dp)
-                    ) {
+                    Column(Modifier.padding(15.dp)) {
                         Text(
                             app.name,
-                            color = TextPrimary,
+                            color = White,
                             fontWeight = FontWeight.Bold
                         )
-
-                        Spacer(Modifier.height(3.dp))
-
                         Text(
                             app.packageName,
-                            color = TextMuted,
+                            color = Muted,
                             fontSize = 10.sp
                         )
-
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(9.dp))
 
                         if (app.sensitivePermissions.isEmpty()) {
                             Text(
                                 "No listed sensitive permissions found in the requested permission list.",
-                                color = Accent,
+                                color = Green,
                                 fontSize = 11.sp
                             )
                         } else {
                             Text(
                                 "Sensitive permissions requested:",
-                                color = Warning,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold
+                                color = Orange,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.sp
                             )
-
                             app.sensitivePermissions.forEach { permission ->
-                                Text(
-                                    "• $permission",
-                                    color = TextMuted,
-                                    fontSize = 12.sp
-                                )
+                                Text("• $permission", color = Muted, fontSize = 11.sp)
                             }
                         }
                     }
@@ -571,332 +606,449 @@ fun AuditScreen(modifier: Modifier = Modifier) {
         }
 
         item {
-            Spacer(Modifier.height(8.dp))
-
-            Text(
-                "Important: This feature reviews permission declarations. It does not inspect app-private files, prove an app is malicious, or replace Google Play Protect.",
-                color = Warning,
-                fontSize = 11.sp
+            InfoCard(
+                "Limitations: Android package visibility may hide some apps. This is a permission review, not malware detection or a replacement for Google Play Protect."
             )
         }
     }
 }
 
 @Composable
-fun SectionHeading(title: String) {
-    Text(
-        title,
-        color = TextPrimary,
-        fontSize = 18.sp,
-        fontWeight = FontWeight.Bold
-    )
-
-    Spacer(Modifier.height(10.dp))
-}
-
-@Composable
-fun AuditItem(
+private fun AuditRow(
     title: String,
-    subtitle: String,
-    complete: Boolean
+    value: String,
+    good: Boolean
 ) {
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .padding(bottom = 8.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = SurfaceDark
-        ),
+        colors = CardDefaults.cardColors(containerColor = Panel),
         shape = RoundedCornerShape(14.dp)
     ) {
         Row(
-            modifier = Modifier.padding(15.dp),
+            modifier = Modifier.padding(14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
-                if (complete) Icons.Default.CheckCircle
-                else Icons.Default.Warning,
+                if (good) Icons.Default.CheckCircle else Icons.Default.Warning,
                 contentDescription = null,
-                tint = if (complete) Accent else Warning
+                tint = if (good) Green else Orange
             )
-
-            Spacer(Modifier.width(12.dp))
-
+            Spacer(Modifier.width(11.dp))
             Column {
-                Text(
-                    title,
-                    color = TextPrimary,
-                    fontWeight = FontWeight.Bold
-                )
-
-                Text(
-                    subtitle,
-                    color = TextMuted,
-                    fontSize = 12.sp
-                )
+                Text(title, color = White, fontWeight = FontWeight.SemiBold)
+                Text(value, color = Muted, fontSize = 11.sp)
             }
         }
     }
 }
 
 @Composable
-fun VaultScreen(modifier: Modifier = Modifier) {
-    val context = LocalContext.current
-
-    val vault = remember(context) {
-        SecureVault(context)
-    }
-
-    var note by remember(vault) {
-        mutableStateOf(vault.readNote().orEmpty())
-    }
-
-    var message by remember {
-        mutableStateOf("")
-    }
-
-    var messageIsError by remember {
-        mutableStateOf(false)
-    }
+private fun LinkSafetyScreen(modifier: Modifier = Modifier) {
+    var url by remember { mutableStateOf("") }
+    var result by remember { mutableStateOf<LinkCheckResult?>(null) }
 
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(Background)
-            .padding(20.dp)
+            .background(Bg)
+            .padding(18.dp)
     ) {
-        Text(
-            "Secure Vault",
-            color = TextPrimary,
-            fontSize = 25.sp,
-            fontWeight = FontWeight.Bold
+        PageTitle(
+            "Link Safety",
+            "Basic offline checks for suspicious URL patterns"
         )
-
-        Spacer(Modifier.height(8.dp))
-
-        Text(
-            "Encrypted private note storage",
-            color = TextMuted
-        )
-
-        Spacer(Modifier.height(8.dp))
-
-        Text(
-            "Your note is encrypted using AES-GCM with a key managed by Android Keystore before it is stored locally.",
-            color = TextMuted,
-            fontSize = 12.sp
-        )
-
-        Spacer(Modifier.height(20.dp))
-
-        OutlinedTextField(
-            value = note,
-            onValueChange = {
-                note = it
-                message = ""
-            },
-            modifier = Modifier.fillMaxWidth(),
-            label = {
-                Text("Write a private note")
-            },
-            minLines = 5,
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedTextColor = TextPrimary,
-                unfocusedTextColor = TextPrimary,
-                focusedBorderColor = Accent,
-                unfocusedBorderColor = TextMuted,
-                focusedLabelColor = Accent,
-                unfocusedLabelColor = TextMuted,
-                cursorColor = Accent
-            )
-        )
-
-        Spacer(Modifier.height(14.dp))
-
-        Button(
-            onClick = {
-                val success = vault.saveNote(note)
-
-                messageIsError = !success
-
-                message = if (success) {
-                    "Your note was encrypted and saved on this device."
-                } else {
-                    "Could not save the note. Please try again."
-                }
-            },
-            modifier = Modifier.fillMaxWidth(),
-            enabled = note.isNotBlank(),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = Accent,
-                disabledContainerColor = Color(0xFF40534F)
-            )
-        ) {
-            Icon(
-                Icons.Default.Lock,
-                contentDescription = null,
-                tint = Background
-            )
-
-            Spacer(Modifier.width(8.dp))
-
-            Text(
-                "Encrypt & Save Note",
-                color = Background
-            )
-        }
-
-        Spacer(Modifier.height(10.dp))
-
-        OutlinedButton(
-            onClick = {
-                vault.deleteNote()
-                note = ""
-                message = "Saved note deleted from this device."
-                messageIsError = false
-            },
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Icon(
-                Icons.Default.Delete,
-                contentDescription = null
-            )
-
-            Spacer(Modifier.width(8.dp))
-
-            Text("Delete Saved Note")
-        }
-
-        if (message.isNotEmpty()) {
-            Spacer(Modifier.height(14.dp))
-
-            Text(
-                message,
-                color = if (messageIsError) Danger else Accent,
-                fontSize = 12.sp
-            )
-        }
 
         Spacer(Modifier.height(20.dp))
 
         Card(
-            colors = CardDefaults.cardColors(
-                containerColor = SurfaceDark
-            ),
-            shape = RoundedCornerShape(14.dp)
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = Panel),
+            shape = RoundedCornerShape(20.dp)
         ) {
-            Column(
-                modifier = Modifier.padding(15.dp)
-            ) {
+            Column(Modifier.padding(17.dp)) {
                 Text(
-                    "Vault security information",
-                    color = TextPrimary,
+                    "Enter a website address",
+                    color = White,
                     fontWeight = FontWeight.Bold
                 )
+                Spacer(Modifier.height(10.dp))
 
-                Spacer(Modifier.height(8.dp))
-
-                Text(
-                    "• Uses AES/GCM authenticated encryption.\n• Encryption key is managed by Android Keystore.\n• Note data is stored locally in app-private storage.\n• Uninstalling the app may remove the stored note and its key.",
-                    color = TextMuted,
-                    fontSize = 12.sp
+                OutlinedTextField(
+                    value = url,
+                    onValueChange = {
+                        url = it
+                        result = null
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    placeholder = { Text("https://example.com") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = White,
+                        unfocusedTextColor = White,
+                        focusedBorderColor = Green,
+                        unfocusedBorderColor = Muted,
+                        focusedLabelColor = Green,
+                        cursorColor = Green
+                    )
                 )
+
+                Spacer(Modifier.height(12.dp))
+
+                Button(
+                    onClick = { result = checkUrlLocally(url) },
+                    enabled = url.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Green,
+                        contentColor = Bg
+                    )
+                ) {
+                    Icon(Icons.Default.Search, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Check URL")
+                }
+            }
+        }
+
+        result?.let { checked ->
+            Spacer(Modifier.height(15.dp))
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = Panel),
+                shape = RoundedCornerShape(18.dp)
+            ) {
+                Column(Modifier.padding(17.dp)) {
+                    Text(
+                        checked.title,
+                        color = if (checked.warning) Orange else Green,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    checked.details.forEach {
+                        Text("• $it", color = Muted, fontSize = 12.sp)
+                        Spacer(Modifier.height(5.dp))
+                    }
+                }
             }
         }
 
         Spacer(Modifier.height(16.dp))
 
-        Text(
-            "This is an encrypted note feature, not yet a complete password manager. Avoid storing bank PINs, OTPs or account recovery codes.",
-            color = Warning,
-            fontSize = 11.sp
+        InfoCard(
+            "Important: These are local pattern checks only. No threat-intelligence service or live website reputation database is connected yet. A clean result does not mean a link is safe. Do not enter passwords or payment details on an untrusted website."
+        )
+    }
+}
+
+private data class LinkCheckResult(
+    val title: String,
+    val warning: Boolean,
+    val details: List<String>
+)
+
+private fun checkUrlLocally(input: String): LinkCheckResult {
+    val raw = input.trim()
+    val candidate = if (raw.contains("://")) raw else "https://$raw"
+
+    return try {
+        val uri = URI(candidate)
+        val host = uri.host ?: return LinkCheckResult(
+            "Invalid website address",
+            true,
+            listOf("The address could not be parsed as a valid website host.")
+        )
+
+        val details = mutableListOf<String>()
+        var warning = false
+
+        if (uri.scheme != "https") {
+            warning = true
+            details.add("The address does not use HTTPS.")
+        } else {
+            details.add("HTTPS scheme is present. This does not prove the site is trustworthy.")
+        }
+
+        if (uri.rawAuthority?.contains("@") == true) {
+            warning = true
+            details.add("The address contains an @ symbol in its authority section.")
+        }
+
+        if (host.startsWith("xn--") || host.contains(".xn--")) {
+            warning = true
+            details.add("The domain contains an internationalized punycode label.")
+        }
+
+        if (host.matches(Regex("""\d{1,3}(\.\d{1,3}){3}"""))) {
+            warning = true
+            details.add("The host looks like a direct IPv4 address rather than a normal domain.")
+        }
+
+        if (host.count { it == '.' } >= 4) {
+            warning = true
+            details.add("The domain has an unusually large number of subdomain sections.")
+        }
+
+        if (details.isEmpty()) {
+            details.add("No basic warning pattern was detected.")
+        }
+
+        LinkCheckResult(
+            if (warning) "Caution: warning signs found" else "No basic warning pattern found",
+            warning,
+            details
+        )
+    } catch (_: Exception) {
+        LinkCheckResult(
+            "Invalid website address",
+            true,
+            listOf("The address could not be parsed.")
         )
     }
 }
 
 @Composable
-fun PrivacyScreen(modifier: Modifier = Modifier) {
+private fun VaultScreen(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val vault = remember(context) { SecureVault(context) }
+
+    var note by remember(vault) {
+        mutableStateOf(vault.readNote().orEmpty())
+    }
+    var message by remember { mutableStateOf("") }
+    var failed by remember { mutableStateOf(false) }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(Bg)
+            .padding(18.dp)
+    ) {
+        PageTitle(
+            "Secure Vault",
+            "Encrypted private note stored on this device"
+        )
+
+        Spacer(Modifier.height(18.dp))
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = Panel),
+            shape = RoundedCornerShape(20.dp)
+        ) {
+            Column(Modifier.padding(17.dp)) {
+                Icon(
+                    Icons.Default.Lock,
+                    contentDescription = null,
+                    tint = Green,
+                    modifier = Modifier.size(28.dp)
+                )
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "Private encrypted note",
+                    color = White,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.height(10.dp))
+
+                OutlinedTextField(
+                    value = note,
+                    onValueChange = {
+                        note = it
+                        message = ""
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 5,
+                    placeholder = { Text("Write your private note...") },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = White,
+                        unfocusedTextColor = White,
+                        focusedBorderColor = Green,
+                        unfocusedBorderColor = Muted,
+                        cursorColor = Green
+                    )
+                )
+
+                Spacer(Modifier.height(12.dp))
+
+                Button(
+                    onClick = {
+                        val success = vault.saveNote(note)
+                        failed = !success
+                        message = if (success) {
+                            "Encrypted note saved on this device."
+                        } else {
+                            "Could not encrypt and save the note."
+                        }
+                    },
+                    enabled = note.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Green,
+                        contentColor = Bg
+                    )
+                ) {
+                    Icon(Icons.Default.Lock, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Encrypt & Save")
+                }
+
+                Spacer(Modifier.height(8.dp))
+
+                OutlinedButton(
+                    onClick = {
+                        vault.deleteNote()
+                        note = ""
+                        message = "Saved note deleted."
+                        failed = false
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Red)
+                ) {
+                    Icon(Icons.Default.Delete, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Delete saved note")
+                }
+
+                if (message.isNotBlank()) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        message,
+                        color = if (failed) Red else Green,
+                        fontSize = 12.sp
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(15.dp))
+
+        InfoCard(
+            "Encryption: AES-GCM with a key managed by Android Keystore. Data is stored in this app's private storage. This is an encrypted note feature, not a complete password manager. Avoid storing bank PINs, OTPs or recovery codes."
+        )
+    }
+}
+
+@Composable
+private fun MoreScreen(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
-            .background(Background)
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+            .background(Bg)
+            .padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(bottom = 24.dp)
     ) {
         item {
+            PageTitle(
+                "Privacy & Settings",
+                "Android security shortcuts and practical guidance"
+            )
+        }
+
+        item {
+            ToolCard(
+                Icons.Default.Security,
+                "Android Security Settings",
+                "Open the device security settings",
+                Green
+            ) {
+                openSettings(context, Settings.ACTION_SECURITY_SETTINGS)
+            }
+        }
+
+        item {
+            ToolCard(
+                Icons.Default.Apps,
+                "Installed App Settings",
+                "Manage apps and permissions in Android",
+                Blue
+            ) {
+                openSettings(context, Settings.ACTION_APPLICATION_SETTINGS)
+            }
+        }
+
+        item {
+            ToolCard(
+                Icons.Default.Settings,
+                "Digital Fortress App Settings",
+                "Open this app's Android settings",
+                Orange
+            ) {
+                val intent = Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:${context.packageName}")
+                )
+                context.startActivity(intent)
+            }
+        }
+
+        item {
+            SectionLabel("PRIVACY CHECKLIST", "Recommended security habits")
+        }
+
+        item {
+            AuditRow("Use a strong screen lock", "Use a PIN, password or biometric lock.", true)
+            AuditRow("Install Android updates", "Check for official security updates regularly.", true)
+            AuditRow("Review app permissions", "Remove access that an app does not need.", true)
+            AuditRow("Use trusted app sources", "Prefer official app stores and known developers.", true)
+            AuditRow("Enable account two-step verification", "Protect important online accounts.", true)
+        }
+
+        item {
+            InfoCard(
+                "Digital Fortress BD does not currently provide continuous malware monitoring, automatic threat removal or a live network firewall. These features require separate implementation and testing."
+            )
+        }
+
+        item {
             Text(
-                "Privacy Protection",
-                color = TextPrimary,
-                fontSize = 25.sp,
-                fontWeight = FontWeight.Bold
-            )
-
-            Spacer(Modifier.height(8.dp))
-
-            Text(
-                "Practical steps to protect your digital life.",
-                color = TextMuted
-            )
-
-            Spacer(Modifier.height(15.dp))
-        }
-
-        item {
-            AuditItem(
-                "Review app permissions",
-                "Remove access that an app does not need.",
-                true
+                "DIGITAL FORTRESS BD • EARLY BUILD",
+                color = Muted,
+                fontSize = 10.sp
             )
         }
+    }
+}
 
-        item {
-            AuditItem(
-                "Use a secure screen lock",
-                "Set a strong PIN, password or biometric lock.",
-                true
+private fun openSettings(context: android.content.Context, action: String) {
+    try {
+        context.startActivity(Intent(action))
+    } catch (_: Exception) {
+        try {
+            context.startActivity(
+                Intent(Settings.ACTION_SETTINGS)
             )
+        } catch (_: Exception) {
+            // No settings activity available.
         }
+    }
+}
 
-        item {
-            AuditItem(
-                "Keep Android updated",
-                "Install official Android and security updates.",
-                true
+@Composable
+private fun InfoCard(message: String) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = Panel2),
+        shape = RoundedCornerShape(15.dp)
+    ) {
+        Row(
+            modifier = Modifier.padding(14.dp),
+            verticalAlignment = Alignment.Top
+        ) {
+            Icon(
+                Icons.Default.Info,
+                contentDescription = null,
+                tint = Blue,
+                modifier = Modifier.size(18.dp)
             )
-        }
-
-        item {
-            AuditItem(
-                "Avoid suspicious links",
-                "Check the website address before opening links.",
-                true
-            )
-        }
-
-        item {
-            AuditItem(
-                "Install trusted apps",
-                "Prefer Google Play and verify the app developer.",
-                true
-            )
-        }
-
-        item {
-            AuditItem(
-                "Enable two-step verification",
-                "Protect important online accounts with an additional sign-in step.",
-                true
-            )
-        }
-
-        item {
-            Spacer(Modifier.height(10.dp))
-
-            Text(
-                "Digital Fortress BD provides security guidance and device checks. Always keep Google Play Protect enabled and follow Android security recommendations.",
-                color = TextMuted,
-                fontSize = 12.sp
-            )
+            Spacer(Modifier.width(9.dp))
+            Text(message, color = Muted, fontSize = 11.sp)
         }
     }
 }
